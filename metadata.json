@@ -1,0 +1,8 @@
+{
+  "name": "ScopeSaver",
+  "description": "Visual change order management tool for contractors to prevent scope creep.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ]
+}

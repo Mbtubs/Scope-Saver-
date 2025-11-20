@@ -1,9 +1,10 @@
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useMemo, useState, useEffect } from 'react';
 import { ChangeOrder, ChangeOrderStatus } from '../types';
 import ReactSignatureCanvas from 'react-signature-canvas';
-import { CheckCircle, PenTool, Mail, ArrowLeft, Share2, Loader2 } from 'lucide-react';
-import { generateQRCode, generateEmailLink } from '../services/externalServices';
+import { CheckCircle, PenTool, Mail, ArrowLeft, Share2, Link as LinkIcon, Settings } from 'lucide-react';
+import { generateEmailLink } from '../services/externalServices';
+import QRCode from 'react-qr-code';
 
 interface ClientApprovalViewProps {
   order: ChangeOrder;
@@ -13,33 +14,34 @@ interface ClientApprovalViewProps {
 
 export const ClientApprovalView: React.FC<ClientApprovalViewProps> = ({ order, onSign, onClose }) => {
   const sigPad = useRef<ReactSignatureCanvas>(null);
-  const [qrUrl, setQrUrl] = useState<string>('');
-  const [loadingQr, setLoadingQr] = useState(true);
+  const [showSettings, setShowSettings] = useState(false);
 
-  // Load QR Code on mount
-  useEffect(() => {
-    const loadQr = async () => {
-        setLoadingQr(true);
-        
-        // Construct a URL that includes the order details as query parameters.
-        // This allows the client's phone to "reconstruct" the order to approve it 
-        // without needing a backend database for this prototype.
-        const baseUrl = window.location.href.split('?')[0];
-        const params = new URLSearchParams({
-            orderId: order.id,
-            action: 'approve',
-            title: order.title,
-            price: order.priceEstimate.toString(),
-            desc: order.description.substring(0, 200) // Limit length for QR capacity
-        });
-        
-        const link = `${baseUrl}?${params.toString()}`;
-        const url = await generateQRCode(link);
-        setQrUrl(url);
-        setLoadingQr(false);
-    };
-    loadQr();
-  }, [order.id, order.title, order.priceEstimate, order.description]);
+  // State for the Base URL so the user can edit it if the auto-detection is wrong (common in dev)
+  const [baseUrl, setBaseUrl] = useState<string>(() => {
+    const current = window.location.href.split('?')[0];
+    // If we are in a preview/iframe environment (blob, srcdoc), use a safe placeholder
+    if (!current.startsWith('http') || current.includes('about') || current.includes('blob')) {
+        return 'https://example.com';
+    }
+    return current;
+  });
+
+  // Calculate QR value based on the editable base URL
+  const qrValue = useMemo(() => {
+    // Ensure no trailing slash
+    const cleanBase = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
+
+    const params = new URLSearchParams({
+      orderId: order.id,
+      action: 'approve',
+      title: order.title,
+      price: order.priceEstimate.toString(),
+      // Truncate description to keep QR code scan fast
+      desc: (order.description || "").substring(0, 50) + "..." 
+    });
+    
+    return `${cleanBase}?${params.toString()}`;
+  }, [order.id, order.title, order.priceEstimate, order.description, baseUrl]);
 
   const clearSig = () => {
     sigPad.current?.clear();
@@ -61,7 +63,6 @@ export const ClientApprovalView: React.FC<ClientApprovalViewProps> = ({ order, o
 
   const sendEmail = (type: 'CLIENT' | 'MANAGER') => {
       const link = generateEmailLink(order, type);
-      // Use window.open for better compatibility with webmail handlers
       window.open(link, '_blank');
   };
 
@@ -114,23 +115,66 @@ export const ClientApprovalView: React.FC<ClientApprovalViewProps> = ({ order, o
 
       <div className="p-6 max-w-md mx-auto space-y-6">
         {/* QR Code Section */}
-        <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 flex flex-col items-center text-center">
+        <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-200 flex flex-col items-center text-center transition-all">
             <div className="flex items-center gap-2 mb-4 text-primary-600">
                 <Share2 size={16} />
                 <span className="text-xs uppercase tracking-wide font-bold">Client Scan</span>
             </div>
             
-            <div className="bg-white p-4 rounded-xl border-2 border-slate-100 shadow-sm min-h-[160px] min-w-[160px] flex items-center justify-center">
-                {loadingQr ? (
-                    <div className="flex flex-col items-center text-gray-400">
-                        <Loader2 className="animate-spin mb-2" size={32} />
-                        <span className="text-xs">Generating Code...</span>
-                    </div>
-                ) : (
-                    <img src={qrUrl} alt="QR Code" className="w-40 h-40 mix-blend-multiply" />
-                )}
+            {/* QR Code Container */}
+            <div className="bg-white p-4 rounded-xl border-2 border-slate-100 shadow-sm flex flex-col items-center justify-center">
+                <div style={{ height: "auto", margin: "0 auto", maxWidth: 200, width: "100%" }}>
+                    <QRCode
+                        size={256}
+                        style={{ height: "auto", maxWidth: "100%", width: "100%" }}
+                        value={qrValue}
+                        viewBox={`0 0 256 256`}
+                        bgColor="#FFFFFF"
+                        fgColor="#000000"
+                        level="L"
+                    />
+                </div>
             </div>
-            <p className="text-sm text-gray-500 mt-4 max-w-[200px]">Scan with client's phone to verify and sign instantly.</p>
+            
+            <p className="text-sm text-gray-500 mt-4 max-w-[250px]">
+                Scan with client's phone to view and sign.
+            </p>
+
+            {/* Settings Toggle */}
+            <button 
+                onClick={() => setShowSettings(!showSettings)}
+                className="mt-4 text-xs text-gray-400 flex items-center gap-1 hover:text-gray-600"
+            >
+                <Settings size={12} />
+                {showSettings ? "Hide Settings" : "Link Settings (Fix Broken QR)"}
+            </button>
+
+            {/* Config Panel for QR Link */}
+            {showSettings && (
+                <div className="mt-4 w-full bg-slate-50 p-4 rounded-lg text-left border border-slate-200">
+                    <label className="block text-xs font-bold text-gray-600 mb-1">App Link (Where QR points to):</label>
+                    <input 
+                        type="text" 
+                        value={baseUrl}
+                        onChange={(e) => setBaseUrl(e.target.value)}
+                        className="w-full text-xs p-2 border border-gray-300 rounded mb-2 font-mono text-gray-700"
+                        placeholder="https://..."
+                    />
+                    <p className="text-[10px] text-gray-500 leading-tight">
+                        <strong>Why is my link broken?</strong> If you are testing locally or in a preview, the default link might not work on a phone. 
+                        <br/><br/>
+                        1. <strong>Deployed?</strong> Enter your website URL (e.g., https://myapp.vercel.app).
+                        <br/>
+                        2. <strong>Localhost?</strong> Enter your computer's IP (e.g., http://192.168.1.5:3000).
+                    </p>
+                </div>
+            )}
+            
+            {!showSettings && (
+                 <div className="mt-2 w-full overflow-hidden">
+                    <p className="text-[10px] text-gray-300 truncate">{qrValue}</p>
+                 </div>
+            )}
         </div>
 
         {/* Order Details */}

@@ -3,8 +3,20 @@ import { GeminiAnalysisResult } from "../types";
 
 export const analyzeChangeOrderScope = async (
   imageBase64: string,
-  audioBase64: string | null
+  audioBase64: string | null,
+  audioMimeType: string = "audio/wav" // Default fallback, but allows dynamic type
 ): Promise<GeminiAnalysisResult> => {
+  
+  // Safety Check for Vercel/Deployment
+  if (!process.env.API_KEY) {
+    console.error("MISSING API_KEY: Please set the API_KEY environment variable in your Vercel project settings.");
+    return {
+        title: "Error: Missing API Key",
+        description: "The API_KEY environment variable is not set. Please configure it in your deployment settings.",
+        suggestedPriceRange: "0.00"
+    };
+  }
+
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
 
   const parts: any[] = [
@@ -20,10 +32,15 @@ export const analyzeChangeOrderScope = async (
   ];
 
   if (audioBase64) {
+    // Clean the base64 string if it contains the header
+    const cleanAudioData = audioBase64.includes("base64,") 
+        ? audioBase64.split("base64,")[1] 
+        : audioBase64;
+
     parts.push({
       inlineData: {
-        mimeType: "audio/wav", // Assuming WAV for simplicity from MediaRecorder
-        data: audioBase64.split(",")[1],
+        mimeType: audioMimeType, 
+        data: cleanAudioData,
       },
     });
   }
@@ -49,12 +66,12 @@ export const analyzeChangeOrderScope = async (
     if (response.text) {
         return JSON.parse(response.text) as GeminiAnalysisResult;
     }
-    throw new Error("No response text");
+    throw new Error("No response text received from Gemini");
   } catch (error) {
     console.error("Gemini API Error:", error);
     return {
         title: "New Change Order",
-        description: "Could not generate description. Please enter manually.",
+        description: "Could not generate description automatically. Please enter details manually.",
         suggestedPriceRange: "TBD"
     };
   }

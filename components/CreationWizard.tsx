@@ -30,6 +30,9 @@ export const CreationWizard: React.FC<CreationWizardProps> = ({ onComplete, onCa
   const [manualTitle, setManualTitle] = useState<string>('');
   const [manualDesc, setManualDesc] = useState<string>('');
   const [clientEmail, setClientEmail] = useState<string>('');
+  
+  // Capture the actual mime type the browser uses
+  const [recordingMimeType, setRecordingMimeType] = useState<string>('');
 
   // Refs
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -165,36 +168,48 @@ export const CreationWizard: React.FC<CreationWizardProps> = ({ onComplete, onCa
     } else {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        
+        // Let the browser decide the best mimeType
         const mediaRecorder = new MediaRecorder(stream);
         mediaRecorderRef.current = mediaRecorder;
         audioChunksRef.current = [];
+
+        // Store the actual mimeType the browser decided to use (e.g. audio/webm;codecs=opus)
+        // fallback to audio/webm if not set immediately
+        setRecordingMimeType(mediaRecorder.mimeType || 'audio/webm');
 
         mediaRecorder.ondataavailable = (e) => {
           if (e.data.size > 0) audioChunksRef.current.push(e.data);
         };
 
         mediaRecorder.onstop = async () => {
-          const audioBlob = new Blob(audioChunksRef.current, { type: 'audio/wav' });
+          // Use the recorded mime type to create the Blob
+          const type = mediaRecorder.mimeType || 'audio/webm';
+          const audioBlob = new Blob(audioChunksRef.current, { type });
           setAudioBlob(audioBlob);
           
           // Create URL for preview
           const url = URL.createObjectURL(audioBlob);
           setAudioUrl(url);
 
-          // Auto-trigger analysis
-          analyzeContent(audioBlob);
+          // Auto-trigger analysis with the correct type
+          analyzeContent(audioBlob, type);
         };
 
         mediaRecorder.start();
         setIsRecording(true);
       } catch (err) {
         console.error("Mic access denied:", err);
+        alert("Microphone access denied. Please enable permissions.");
       }
     }
   };
 
-  const analyzeContent = async (audioBlob: Blob) => {
-    if (!annotatedImage) return;
+  const analyzeContent = async (audioBlob: Blob, mimeType: string) => {
+    if (!annotatedImage) {
+        console.error("Missing annotated image for analysis");
+        return;
+    }
     setIsAnalyzing(true);
 
     const reader = new FileReader();
@@ -202,15 +217,25 @@ export const CreationWizard: React.FC<CreationWizardProps> = ({ onComplete, onCa
     reader.onloadend = async () => {
         const audioBase64 = reader.result as string;
         try {
-            const result = await analyzeChangeOrderScope(annotatedImage, audioBase64);
+            // Pass the correct mimeType to the service
+            const result = await analyzeChangeOrderScope(annotatedImage, audioBase64, mimeType);
+            
             setAnalysis(result);
             setManualTitle(result.title);
             setManualDesc(result.description);
+            
             // Try to extract a number from the price range for the manual input
             const extractedPrice = result.suggestedPriceRange.match(/\d+/);
             if (extractedPrice) setManualPrice(extractedPrice[0]);
+
+            // If we got the fallback error message, let user know
+            if (result.title.includes("Error") || result.description.includes("Could not generate")) {
+                alert("AI Analysis Note: " + result.description);
+            }
+
         } catch (e) {
-            console.error(e);
+            console.error("Analysis failed", e);
+            alert("Failed to analyze audio. Please fill details manually.");
         } finally {
             setIsAnalyzing(false);
         }

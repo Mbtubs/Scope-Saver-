@@ -7,17 +7,20 @@ export const analyzeChangeOrderScope = async (
   audioMimeType: string = "audio/wav" // Default fallback, but allows dynamic type
 ): Promise<GeminiAnalysisResult> => {
   
-  // Safety Check for Vercel/Deployment
-  if (!process.env.API_KEY) {
-    console.error("MISSING API_KEY: Please set the API_KEY environment variable in your Vercel project settings.");
+  // USE THE KEY PROVIDED BY USER if env var is missing
+  // NOTE: In production, always use environment variables to secure your key.
+  const apiKey = process.env.API_KEY || "AIzaSyAw8nXCHvWtkN3BdZCH3HXhYisR6O2IIek";
+
+  if (!apiKey) {
+    console.error("MISSING API_KEY");
     return {
         title: "Error: Missing API Key",
-        description: "The API_KEY environment variable is not set. Please configure it in your deployment settings.",
+        description: "The API_KEY is missing.",
         suggestedPriceRange: "0.00"
     };
   }
 
-  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  const ai = new GoogleGenAI({ apiKey: apiKey });
 
   const parts: any[] = [
     {

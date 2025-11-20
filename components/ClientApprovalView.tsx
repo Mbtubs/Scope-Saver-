@@ -20,12 +20,26 @@ export const ClientApprovalView: React.FC<ClientApprovalViewProps> = ({ order, o
   useEffect(() => {
     const loadQr = async () => {
         setLoadingQr(true);
-        const url = await generateQRCode(`https://scopesaver.app/approve/${order.id}`);
+        
+        // Construct a URL that includes the order details as query parameters.
+        // This allows the client's phone to "reconstruct" the order to approve it 
+        // without needing a backend database for this prototype.
+        const baseUrl = window.location.href.split('?')[0];
+        const params = new URLSearchParams({
+            orderId: order.id,
+            action: 'approve',
+            title: order.title,
+            price: order.priceEstimate.toString(),
+            desc: order.description.substring(0, 200) // Limit length for QR capacity
+        });
+        
+        const link = `${baseUrl}?${params.toString()}`;
+        const url = await generateQRCode(link);
         setQrUrl(url);
         setLoadingQr(false);
     };
     loadQr();
-  }, [order.id]);
+  }, [order.id, order.title, order.priceEstimate, order.description]);
 
   const clearSig = () => {
     sigPad.current?.clear();
